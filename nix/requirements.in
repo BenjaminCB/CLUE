@@ -1,0 +1,44 @@
+# Python dependencies for this branch, resolved into nix/requirements.txt with
+#   just relock
+# and installed into ./.venv by the dev shell. These cannot come from nixpkgs:
+# tests/quantum and clue/qiskit.py use the pre-1.0 Qiskit API (`from qiskit import
+# Aer, execute`), and neither mqt.bench nor mqt.ddsim is packaged there at all.
+
+# The versions tests/quantum/requirements.txt records for the paper's own runs.
+qiskit == 0.44.2
+qiskit-aer == 0.12.2
+# pytket-qiskit is an mqt.bench dependency, and the two must agree: the resolver
+# otherwise pairs pytket-qiskit 0.43 with a pytket that has dropped the private
+# names it imports (_TEMP_BIT_NAME).
+pytket == 1.21.0
+pytket-qiskit == 0.44.0
+mqt.bench == 1.0.4
+mqt.ddsim == 1.20.1
+pandas == 1.5.3
+
+# clue's own dependencies (requirements.txt / setup.py).
+sympy >= 1.9
+pyparsing
+natsort
+scipy
+numpy
+
+# Optional imports: the graph drawing in tests/quantum/q_maxcut.py and the
+# table post-processing in tests/quantum/print_table.py.
+matplotlib
+networkx
+
+# Build backends for the 2023-era source distributions in this set: several have a
+# setup.py that imports pkg_resources without declaring setuptools, and current
+# setuptools no longer ships it. Pinned here so they land in the venv, which the
+# dev shell installs into with --no-build-isolation.
+setuptools == 68.2.2
+wheel
+
+# pytket-qiskit (an mqt.bench dependency) requires this; PyPI has yanked every
+# version of it, and uv only accepts a yanked release when it is pinned exactly.
+types-pkg-resources == 0.1.3
+
+# notebooks/*.ipynb and Tutorial.ipynb.
+jupyterlab
+alive-progress

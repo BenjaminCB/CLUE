@@ -83,3 +83,11 @@ docs/_sources
 tests/quantum/packages
 tests/quantum/*.zip
 tests/quantum/**.tex
+# Nix dev environment (flake.nix): direnv's cache and the pinned Python venv
+# that the dev shell installs from nix/requirements.txt.
+.direnv/
+.venv/
+/result
+
+# VibeWise learner state (local notes, not part of the project)
+.vibe-wise/
