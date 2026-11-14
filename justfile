@@ -1,14 +1,14 @@
 default:
     @just --list
 
-# Configure and build the C++ library, the three apps and the four test binaries
+# Configure and build the C++ library, the apps and the test binaries
 # into cpp/clue/build -- where tests/quantum/table1_cpp.sh and table2_cpp.sh look
 # for them.
 build:
     cmake -S cpp/clue -B cpp/clue/build -G Ninja
     cmake --build cpp/clue/build
 
-# Run the four C++ test binaries through ctest. Needs `just build` first.
+# Run the C++ test binaries through ctest. Needs `just build` first.
 cpp-test *args:
     ctest --test-dir cpp/clue/build --output-on-failure {{ args }}
 
@@ -21,6 +21,26 @@ cpp-test *args:
 # escape the repo and ofstream would drop every row without an error.
 app name *args:
     cd cpp/clue/build/apps && ./CLUE_{{ name }} {{ args }}
+
+# Run the tests of the stochastic noise simulation (cpp/clue/tests/Noise_*_Tests.cpp).
+stochastic-test *args:
+    ctest --test-dir cpp/clue/build --output-on-failure -R '^Noise_' {{ args }}
+
+# Stress test the noisy bisimulation on Grover by stochastic simulation on decision diagrams.
+stress-grover *args:
+    cpp/clue/build/apps/CLUE_main_stochastic stress-grover {{ args }}
+
+# Stress test the noisy bisimulation on the MaxCut cost layer by stochastic simulation.
+stress-qaoa-maxcut *args:
+    cpp/clue/build/apps/CLUE_main_stochastic stress-qaoa-maxcut {{ args }}
+
+# Sweep the error-rate scaling epsilon for noisy Grover at a fixed register size.
+sweep-grover *args:
+    cpp/clue/build/apps/CLUE_main_stochastic sweep-grover {{ args }}
+
+# Sweep the error-rate scaling epsilon for the noisy MaxCut cost layer at a fixed graph size.
+sweep-qaoa-maxcut *args:
+    cpp/clue/build/apps/CLUE_main_stochastic sweep-qaoa-maxcut {{ args }}
 
 # The Python correctness pass over every experiment type in tests/quantum, at the
 # smallest sizes.
