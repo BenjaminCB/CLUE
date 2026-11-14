@@ -20,7 +20,8 @@ add_library(
     ${CMAKE_CURRENT_SOURCE_DIR}/noise/Circuits.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/noise/NoisyCircuit.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/noise/Stochastic.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/noise/NQB.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/noise/NQB.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/noise/Reduction.cpp)
 
 # set include directories
 target_include_directories(${PROJECT_NAME} PUBLIC ${PROJECT_SOURCE_DIR}/include
