@@ -10,8 +10,8 @@
 #include <vector>
 
 #include "QuantumComputation.hpp"
-#include "dd/FunctionalityConstruction.hpp"
 #include "dd/Package.hpp"
+#include "dd/Simulation.hpp"
 
 typedef std::vector<std::vector<std::complex<double>>> Matrix;
 
@@ -45,9 +45,22 @@ inline void check_throws(const std::function<void()> &body, const std::string &w
 inline Matrix unitary(const qc::QuantumComputation &circuit)
 {
     const std::size_t n = circuit.getNqubits();
+    const std::size_t N = 1UL << n;
     dd::Package<> package(n);
-    auto functionality = dd::buildFunctionality(&circuit, package);
-    return functionality.getMatrix(n);
+    Matrix result(N, std::vector<std::complex<double>>(N, 0.0));
+    for (std::size_t column = 0; column < N; column++)
+    {
+        std::vector<bool> bits(n);
+        for (std::size_t q = 0; q < n; q++)
+            bits[q] = (column >> q) & 1UL;
+        auto out = dd::simulate(&circuit, package.makeBasisState(n, bits), package);
+        const auto amplitudes = out.getVector();
+        for (std::size_t row = 0; row < N; row++)
+            result[row][column] = amplitudes[row];
+        package.decRef(out);
+        package.garbageCollect();
+    }
+    return result;
 }
 
 inline Matrix identity(std::size_t dim)
