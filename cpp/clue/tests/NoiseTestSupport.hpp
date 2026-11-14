@@ -5,6 +5,7 @@
 #include <complex>
 #include <functional>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -14,6 +15,11 @@
 #include "dd/Simulation.hpp"
 
 typedef std::vector<std::vector<std::complex<double>>> Matrix;
+
+inline std::unique_ptr<dd::Package<>> make_package(std::size_t qubits)
+{
+    return std::make_unique<dd::Package<>>(qubits);
+}
 
 inline void check(bool condition, const std::string &what)
 {
@@ -46,7 +52,8 @@ inline Matrix unitary(const qc::QuantumComputation &circuit)
 {
     const std::size_t n = circuit.getNqubits();
     const std::size_t N = 1UL << n;
-    dd::Package<> package(n);
+    auto package_owner = make_package(n);
+    dd::Package<> &package = *package_owner;
     Matrix result(N, std::vector<std::complex<double>>(N, 0.0));
     for (std::size_t column = 0; column < N; column++)
     {
@@ -117,6 +124,80 @@ inline void check_same_up_to_phase(const Matrix &got, const Matrix &want, const 
         for (std::size_t j = 0; j < want[i].size(); j++)
             check(std::abs(got[i][j] - phase * want[i][j]) <= tol,
                   what + ": entry (" + std::to_string(i) + ", " + std::to_string(j) + ") differs");
+}
+
+inline Matrix operation_matrix(const qc::Operation &op, std::size_t n)
+{
+    qc::QuantumComputation single(n);
+    single.emplace_back(op.clone());
+    return unitary(single);
+}
+
+/* |0...0><0...0| on `n` qubits. */
+inline Matrix zero_density(std::size_t n)
+{
+    Matrix rho(1UL << n, std::vector<std::complex<double>>(1UL << n, 0.0));
+    rho[0][0] = 1.0;
+    return rho;
+}
+
+/* |v><v| for a state vector `v`. */
+inline Matrix pure_density(const std::vector<std::complex<double>> &v)
+{
+    Matrix rho(v.size(), std::vector<std::complex<double>>(v.size(), 0.0));
+    for (std::size_t i = 0; i < v.size(); i++)
+        for (std::size_t j = 0; j < v.size(); j++)
+            rho[i][j] = v[i] * std::conj(v[j]);
+    return rho;
+}
+
+inline Matrix exact_channel(const qc::QuantumComputation &circuit, const std::function<double(const qc::Operation &)> &rate, Matrix rho)
+{
+    const std::size_t n = circuit.getNqubits();
+    for (const auto &op : circuit)
+    {
+        const Matrix U = operation_matrix(*op, n);
+        rho = multiply(multiply(U, rho), dagger(U));
+
+        const double lambda = rate(*op);
+        if (lambda == 0.0)
+            continue;
+
+        const auto used = op->getUsedQubits();
+        const std::vector<qc::Qubit> qubits(used.begin(), used.end());
+        const std::size_t strings = 1UL << (2 * qubits.size());
+        Matrix twirled(rho.size(), std::vector<std::complex<double>>(rho.size(), 0.0));
+        for (std::size_t s = 0; s < strings; s++)
+        {
+            qc::QuantumComputation pauli(n);
+            for (std::size_t position = 0; position < qubits.size(); position++)
+            {
+                switch ((s >> (2 * position)) & 3UL)
+                {
+                case 1:
+                    pauli.x(qubits[position]);
+                    break;
+                case 2:
+                    pauli.y(qubits[position]);
+                    break;
+                case 3:
+                    pauli.z(qubits[position]);
+                    break;
+                default:
+                    break;
+                }
+            }
+            const Matrix P = unitary(pauli);
+            const Matrix term = multiply(multiply(P, rho), dagger(P));
+            for (std::size_t i = 0; i < rho.size(); i++)
+                for (std::size_t j = 0; j < rho.size(); j++)
+                    twirled[i][j] += term[i][j];
+        }
+        for (std::size_t i = 0; i < rho.size(); i++)
+            for (std::size_t j = 0; j < rho.size(); j++)
+                rho[i][j] = (1.0 - lambda) * rho[i][j] + lambda / static_cast<double>(strings) * twirled[i][j];
+    }
+    return rho;
 }
 
 inline int run_tests(const std::vector<std::pair<std::string, std::function<void()>>> &tests)
