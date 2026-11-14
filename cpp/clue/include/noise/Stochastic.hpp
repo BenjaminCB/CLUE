@@ -32,10 +32,16 @@ namespace noise
         std::unique_ptr<NoisyCircuit> unit;
         Rng rng;
         dd::vEdge zero;
+        std::vector<dd::vEdge> ideal;
+
+        /* The state of the error-free run after `power` repetitions. */
+        dd::vEdge ideal_state(std::size_t power);
 
     public:
         StochasticSimulator(const qc::QuantumComputation &preparation, const qc::QuantumComputation &iteration,
                             double epsilon, std::uint64_t seed, const ErrorRates &rates = IBM_BOSTON);
+
+        void reseed(std::uint64_t seed) { this->rng.seed(seed); }
 
         std::size_t qubits() const { return this->unit->qubits(); }
         dd::Package<> &package() { return *this->dd_package; }
@@ -49,6 +55,11 @@ namespace noise
 
         Estimate estimate(std::size_t steps, std::size_t samples, const std::vector<dd::vEdge> &targets = {});
     };
+
+    Estimate estimate_parallel(const qc::QuantumComputation &preparation, const qc::QuantumComputation &iteration,
+                               double epsilon, std::uint64_t seed, std::size_t steps, std::size_t samples,
+                               const std::vector<std::size_t> &target_states = {}, std::size_t threads = 0,
+                               const ErrorRates &rates = IBM_BOSTON);
 }
 
 #endif

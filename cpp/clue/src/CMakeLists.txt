@@ -26,7 +26,8 @@ target_include_directories(${PROJECT_NAME} PUBLIC ${PROJECT_SOURCE_DIR}/include
                                                   ${PROJECT_BINARY_DIR}/include)
 
 
-target_link_libraries(${PROJECT_NAME} PUBLIC MQT::CoreDD)
+find_package(Threads REQUIRED)
+target_link_libraries(${PROJECT_NAME} PUBLIC MQT::CoreDD Threads::Threads)
 
 # add alias
 add_library(${PROJECT_NAME}::CPP ALIAS ${PROJECT_NAME})

@@ -1,8 +1,13 @@
 #include "noise/Stochastic.hpp"
 
+#include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <exception>
+#include <random>
 #include <stdexcept>
 #include <string>
+#include <thread>
 
 namespace noise
 {
@@ -54,10 +59,33 @@ namespace noise
     {
         std::vector<dd::vEdge> states;
         states.reserve(steps + 1);
-        states.push_back(this->prep->run(this->zero, this->rng));
-        for (std::size_t step = 0; step < steps; step++)
-            states.push_back(this->unit->run(states.back(), this->rng));
+
+        bool clean = true; // no error drawn so far: the run is still the error-free one
+        for (std::size_t power = 0; power <= steps; power++)
+        {
+            const NoisyCircuit &circuit = power == 0 ? *this->prep : *this->unit;
+            const auto errors = circuit.sample_errors(this->rng);
+            clean = clean && errors.empty();
+            if (clean)
+            {
+                states.push_back(this->ideal_state(power));
+                this->dd_package->incRef(states.back());
+            }
+            else
+            {
+                states.push_back(circuit.apply(power == 0 ? this->zero : states.back(), errors));
+            }
+        }
         return states;
+    }
+
+    dd::vEdge StochasticSimulator::ideal_state(std::size_t power)
+    {
+        if (this->ideal.empty())
+            this->ideal.push_back(this->prep->apply(this->zero, {}));
+        while (this->ideal.size() <= power)
+            this->ideal.push_back(this->unit->apply(this->ideal.back(), {}));
+        return this->ideal[power];
     }
 
     void StochasticSimulator::release(std::vector<dd::vEdge> &states)
@@ -110,4 +138,85 @@ namespace noise
                 entry *= scale;
         return result;
     }
+
+    namespace
+    {
+        const std::size_t BATCH = 64;
+
+        std::uint64_t batch_seed(std::uint64_t seed, std::size_t batch)
+        {
+            std::seed_seq sequence{static_cast<std::uint32_t>(seed), static_cast<std::uint32_t>(seed >> 32),
+                                   static_cast<std::uint32_t>(batch), static_cast<std::uint32_t>(static_cast<std::uint64_t>(batch) >> 32)};
+            std::uint32_t words[2];
+            sequence.generate(words, words + 2);
+            return (static_cast<std::uint64_t>(words[0]) << 32) | words[1];
+        }
+    }
+
+    Estimate estimate_parallel(const qc::QuantumComputation &preparation, const qc::QuantumComputation &iteration,
+                               double epsilon, std::uint64_t seed, std::size_t steps, std::size_t samples,
+                               const std::vector<std::size_t> &target_states, std::size_t threads, const ErrorRates &rates)
+    {
+        if (samples == 0)
+            throw std::invalid_argument("At least one sample is needed");
+        if (threads == 0)
+            threads = std::max<std::size_t>(1, std::thread::hardware_concurrency());
+
+        const std::size_t batches = (samples + BATCH - 1) / BATCH;
+        threads = std::min(threads, batches);
+
+        std::vector<Estimate> parts(batches);
+        std::atomic<std::size_t> next_batch{0};
+        std::vector<std::exception_ptr> failures(threads);
+
+        const auto work = [&](std::size_t worker)
+        {
+            try
+            {
+                StochasticSimulator simulator(preparation, iteration, epsilon, seed, rates);
+                std::vector<dd::vEdge> targets;
+                for (std::size_t index : target_states)
+                    targets.push_back(simulator.basis_state(index));
+
+                for (std::size_t batch = next_batch++; batch < batches; batch = next_batch++)
+                {
+                    const std::size_t count = std::min(BATCH, samples - batch * BATCH);
+                    simulator.reseed(batch_seed(seed, batch));
+                    parts[batch] = simulator.estimate(steps, count, targets);
+                }
+            }
+            catch (...)
+            {
+                failures[worker] = std::current_exception();
+            }
+        };
+
+        std::vector<std::thread> workers;
+        for (std::size_t worker = 1; worker < threads; worker++)
+            workers.emplace_back(work, worker);
+        work(0);
+        for (auto &worker : workers)
+            worker.join();
+        for (const auto &failure : failures)
+            if (failure)
+                std::rethrow_exception(failure);
+
+        const std::size_t powers = steps + 1;
+        Estimate result;
+        result.samples = samples;
+        result.gram.assign(powers, std::vector<double>(powers, 0.0));
+        result.overlaps.assign(target_states.size(), std::vector<double>(powers, 0.0));
+        for (const Estimate &part : parts)
+        {
+            const double weight = static_cast<double>(part.samples) / static_cast<double>(samples);
+            for (std::size_t j = 0; j < powers; j++)
+                for (std::size_t i = 0; i < powers; i++)
+                    result.gram[j][i] += weight * part.gram[j][i];
+            for (std::size_t t = 0; t < target_states.size(); t++)
+                for (std::size_t l = 0; l < powers; l++)
+                    result.overlaps[t][l] += weight * part.overlaps[t][l];
+        }
+        return result;
+    }
+
 }
